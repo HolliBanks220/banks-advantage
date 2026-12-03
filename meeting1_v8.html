@@ -63,6 +63,7 @@ h1{font-family:'Playfair Display',serif;font-size:1.65rem;color:var(--navy);marg
 label{font-size:.68rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--gt);display:block;margin-bottom:3px}
 input[type=number],input[type=text],select,textarea{border:1.5px solid var(--gm);border-radius:7px;padding:8px 11px;font-family:'DM Sans',sans-serif;font-size:.855rem;color:var(--text);background:#fff;transition:border-color .2s;width:100%}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 3px rgba(19,129,129,.1)}
+input.bad{border-color:var(--red);background:var(--red-pale)}
 textarea{resize:vertical;min-height:54px}
 .f{display:flex;flex-direction:column;gap:3px}
 .fg{display:grid;gap:11px;margin-bottom:11px}
@@ -169,13 +170,56 @@ textarea{resize:vertical;min-height:54px}
 .cl li{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--gl);font-size:.855rem}
 .cl li:last-child{border-bottom:none}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:pointer;flex-shrink:0}
-.hidden{display:none!important}
+.hidden,.row-off{display:none!important}
+.storage-banner{background:#fff4e5;color:#7a4b00;border-bottom:1px solid #e8c48a;padding:12px 16px;font-size:.9rem;line-height:1.45}
+.storage-banner.offline{background:#fdecea;color:#7b241c;border-bottom-color:#e6b0aa}
+.hint{font-size:.78rem;color:var(--gt);line-height:1.5;margin-top:10px}
+.age-wrap{display:flex;align-items:center;gap:6px;margin-top:4px}
+.age-wrap[hidden]{display:none}
+.age-wrap input{max-width:90px}
+.age-label{margin:0;text-transform:none;letter-spacing:0;font-size:.72rem}
+.red-wrap[hidden],.annuity-section[hidden],[data-phase][hidden]{display:none!important}
+.sgrid.single{grid-template-columns:1fr}
+.cbar .cbtn.print{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.25)}
 
-@media(max-width:660px){
-  .fg2,.fg3,.fg4{grid-template-columns:1fr}
+@media(max-width:900px){
+  header{padding:12px 14px}
+  .cbar{padding:10px 12px}
+  .cbar select,.cbtn{min-height:42px}
+  .fg4{grid-template-columns:1fr 1fr}
+  .fg3{grid-template-columns:1fr}
   .bg,.sgrid{grid-template-columns:1fr}
+  .wrap{padding:18px 12px 72px}
+  .itbl thead,.ltbl thead{display:none}
+  .itbl tr,.ltbl tr{display:block;border:1px solid var(--gl);border-radius:10px;margin:0 0 10px;padding:8px 8px 4px;background:#fff}
+  .itbl td,.ltbl td{display:block;border:none;padding:6px 4px;width:100%}
+  .itbl td::before,.ltbl td::before{content:attr(data-label);display:block;font-size:.64rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--gt);margin-bottom:3px}
+  .itbl td:not([data-label])::before,.ltbl td:not([data-label])::before,.itbl td[data-label=""]::before,.ltbl td[data-label=""]::before{display:none}
+  .itbl input,.itbl select,.ltbl input,.ltbl select{min-width:0!important;width:100%;font-size:16px}
+  input,select,textarea{font-size:16px}
+  .trow,.ltr{background:transparent}
+  .row-off{display:none!important}
+}
+@media(max-width:640px){
+  .fg2,.fg3,.fg4{grid-template-columns:1fr}
+  .cbar select,.cbtn{width:100%}
+  .cdiv,.clbl{display:none}
+  .cstat{margin-left:0;width:100%}
+  h1{font-size:1.4rem}
   .sgap{flex-direction:column}
-  .itbl,.ltbl{font-size:.74rem}
+}
+@media print{
+  header,.cbar,.storage-banner,.no-print,.abtn,.dbtn,.adel{display:none!important}
+  body{background:#fff}
+  .wrap{max-width:none;padding:0}
+  .sec{break-inside:avoid;border-color:#ccc}
+  .itbl thead,.ltbl thead{display:table-header-group!important}
+  .itbl,.ltbl,.itbl tbody,.ltbl tbody{display:table!important;width:100%}
+  .itbl tr,.ltbl tr{display:table-row!important;border:none;margin:0;padding:0}
+  .itbl td,.ltbl td{display:table-cell!important;width:auto;padding:4px}
+  .itbl td::before,.ltbl td::before{display:none!important}
+  .row-off{display:none!important}
+  .sh,.calc,.script{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 </style>
 </head>
@@ -187,13 +231,16 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
 
 <div class="cbar">
   <span class="clbl">Client Record:</span>
-  <select id="clientSel" onchange="loadClient()"><option value="">— Select saved client —</option></select>
+  <select id="clientSel" aria-label="Saved clients"><option value="">— Select saved client —</option></select>
   <div class="cdiv"></div>
-  <button class="cbtn save" onclick="saveClient()">💾 Save</button>
-  <button class="cbtn new" onclick="newClient()">+ New Client</button>
-  <button class="cbtn del" id="delBtn" style="display:none" onclick="deleteClient()">✕ Delete</button>
-  <span class="cstat" id="cstat"></span>
+  <button class="cbtn save" type="button" data-action="save">Save</button>
+  <button class="cbtn new" type="button" data-action="new">+ New Client</button>
+  <button class="cbtn del" id="delBtn" type="button" data-action="delete" style="display:none">Delete</button>
+  <button class="cbtn print" type="button" data-action="print">Print / PDF</button>
+  <button class="cbtn print" type="button" data-action="export">Download</button>
+  <span class="cstat" id="cstat" role="status"></span>
 </div>
+<div id="storageBanner" class="storage-banner" role="status" hidden></div>
 
 <div class="wrap">
 <h1>Understanding Your Retirement Picture</h1>
@@ -206,15 +253,19 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
     <div class="toggle-wrap">
       <label>Client situation:</label>
       <div class="tog">
-        <button id="tog-couple" class="on" onclick="setCouple(true)">Couple</button>
-        <button id="tog-single" onclick="setCouple(false)">Single</button>
+        <button id="tog-couple" class="on" type="button" data-action="couple" data-couple="true">Couple</button>
+        <button id="tog-single" type="button" data-action="couple" data-couple="false">Single</button>
       </div>
     </div>
     <div class="fg fg4">
-      <div class="f"><label>Client 1 Name</label><input type="text" id="c1name" placeholder="Full name" oninput="refreshNames()"></div>
-      <div class="f c2f"><label>Client 2 Name</label><input type="text" id="c2name" placeholder="Full name" oninput="refreshNames()"></div>
-      <div class="f"><label>Date</label><input type="text" id="mdate"></div>
-      <div class="f"><label>Referred By</label><input type="text" id="refby" placeholder="Optional"></div>
+      <div class="f"><label>Client 1 Name</label><input type="text" id="c1name" placeholder="Full name" autocomplete="off"></div>
+      <div class="f c2f"><label>Client 2 Name</label><input type="text" id="c2name" placeholder="Full name" autocomplete="off"></div>
+      <div class="f"><label>Date</label><input type="text" id="mdate" autocomplete="off"></div>
+      <div class="f"><label>Referred By</label><input type="text" id="refby" placeholder="Optional" autocomplete="off"></div>
+    </div>
+    <div class="fg fg2">
+      <div class="f"><label>Client 1 Current Age</label><input type="number" id="c1age" min="0" inputmode="numeric" placeholder="For the savings draw"></div>
+      <div class="f c2f"><label>Client 2 Current Age</label><input type="number" id="c2age" min="0" inputmode="numeric" placeholder="Optional"></div>
     </div>
   </div>
 </div>
@@ -237,7 +288,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
       <div class="br b"><div class="brl">★ If They Know</div><p>Record it below. Now you know exactly what you're working with.</p></div>
     </div>
     <div class="sgap">
-      <div class="f"><label>Their Stated Income Gap (if they know it)</label><input type="number" id="statedGap" placeholder="$ per month" oninput="calculate()"></div>
+      <div class="f"><label>Their Stated Income Gap (if they know it)</label><input type="number" id="statedGap" min="0" inputmode="decimal" placeholder="$ per month"></div>
       <div class="sgap-note">If they have a number — record it here. It carries into Meeting 2.</div>
     </div>
   </div>
@@ -257,7 +308,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
         <tbody id="cirows"></tbody>
       </table>
     </div>
-    <button class="abtn" onclick="addCIRow()">+ Add Income Source</button>
+    <button class="abtn no-print" type="button" data-action="add-ci">+ Add Income Source</button>
   </div>
 </div>
 
@@ -273,8 +324,8 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
     </ul>
 
     <div class="fg fg2" style="margin-bottom:18px">
-      <div class="f"><label>Desired Monthly Income</label><input type="number" id="desired" placeholder="What do they want to live on?" oninput="calculate()"></div>
-      <div class="f"><label>Healthcare (if pre-Medicare)</label><input type="number" id="healthcare" placeholder="$ per month if applicable" oninput="calculate()"></div>
+      <div class="f"><label>Desired Monthly Income</label><input type="number" id="desired" min="0" inputmode="decimal" placeholder="What do they want to live on?"></div>
+      <div class="f"><label>Healthcare (if pre-Medicare)</label><input type="number" id="healthcare" min="0" inputmode="decimal" placeholder="$ per month if applicable"></div>
     </div>
 
     <div style="overflow-x:auto">
@@ -286,7 +337,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
             <th rowspan="2">Amount / mo</th>
             <th rowspan="2">When is this active?</th>
             <th class="cpl-th" colspan="2" style="text-align:center;background:#1a3a60;border-bottom:1px solid rgba(255,255,255,.1)">At Death of Owner</th>
-            <th rowspan="2" style="text-align:center;font-size:.6rem">Already in<br>Current<br>Income?</th>
+            <th rowspan="2" style="text-align:center;font-size:.6rem">Also in<br>Current<br>Income?</th>
             <th rowspan="2">Notes</th>
             <th rowspan="2"></th>
           </tr>
@@ -308,7 +359,8 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
         </tfoot>
       </table>
     </div>
-    <button class="abtn" onclick="addIRow()">+ Add Income Source</button>
+    <button class="abtn no-print" type="button" data-action="add-income">+ Add Income Source</button>
+    <p class="hint">The gap is desired income, plus healthcare, minus retirement income that is active now. Job income is shown beside it and is not part of the gap. “Also in Current Income?” is only a reminder — it does not remove the row. Until a death choice is filled in, that income counts as $0 for the survivor.</p>
   </div>
 </div>
 
@@ -326,7 +378,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
         <tfoot><tr class="ltr"><td colspan="2"><strong>Total Monthly Debt</strong></td><td id="ltotal">$0</td><td colspan="3"></td></tr></tfoot>
       </table>
     </div>
-    <button class="abtn" onclick="addLRow()">+ Add Liability</button>
+    <button class="abtn no-print" type="button" data-action="add-liab">+ Add Liability</button>
   </div>
 </div>
 
@@ -339,19 +391,20 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
         <div class="sc both">
           <div class="sclbl">Current Income Picture</div>
           <div class="scrow"><span class="sl">Active retirement income</span><span class="sv" id="sc-both-inc">$0</span></div>
-          <div class="scrow"><span class="sl">Desired income</span><span class="sv" id="sc-both-des">$0</span></div>
+          <div class="scrow"><span class="sl">Wages now (not in the gap)</span><span class="sv" id="sc-job">$0</span></div>
+          <div class="scrow"><span class="sl des-label">Desired income</span><span class="sv" id="sc-both-des">$0</span></div>
           <div class="scgap"><span class="scgl">Monthly Gap</span><span class="scgv" id="sc-both-gap">—</span></div>
         </div>
         <div class="sc c1d cpl-sc">
           <div class="sclbl" id="sc-c1-lbl">If Client 1 Passes</div>
           <div class="scrow"><span class="sl">Survivor income</span><span class="sv" id="sc-c1-inc">$0</span></div>
-          <div class="scrow"><span class="sl">Desired income</span><span class="sv" id="sc-c1-des">$0</span></div>
+          <div class="scrow"><span class="sl des-label">Desired income</span><span class="sv" id="sc-c1-des">$0</span></div>
           <div class="scgap"><span class="scgl">Monthly Gap</span><span class="scgv" id="sc-c1-gap">—</span></div>
         </div>
         <div class="sc c2d cpl-sc">
           <div class="sclbl" id="sc-c2-lbl">If Client 2 Passes</div>
           <div class="scrow"><span class="sl">Survivor income</span><span class="sv" id="sc-c2-inc">$0</span></div>
-          <div class="scrow"><span class="sl">Desired income</span><span class="sv" id="sc-c2-des">$0</span></div>
+          <div class="scrow"><span class="sl des-label">Desired income</span><span class="sv" id="sc-c2-des">$0</span></div>
           <div class="scgap"><span class="scgl">Monthly Gap</span><span class="scgv" id="sc-c2-gap">—</span></div>
         </div>
       </div>
@@ -364,7 +417,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
         <div class="rrow"><span class="rl">Total account balances</span><span class="rv teal" id="r-bal">$0</span></div>
         <div class="rrow"><span class="rl">Straight-line monthly draw to age 90</span></div>
         <div class="rdraw" id="r-draw">—</div>
-        <div style="color:rgba(255,255,255,.4);font-size:.7rem;font-style:italic;margin-top:4px">before fees &amp; taxes</div>
+        <div id="r-note" style="color:rgba(255,255,255,.4);font-size:.7rem;font-style:italic;margin-top:4px">before fees &amp; taxes</div>
       </div>
     </div>
     <div class="script" style="margin-top:14px">
@@ -374,7 +427,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
       <p>"That's what most of my clients plan on — 401ks, IRAs, 403bs, that kind of thing."</p>
     </div>
     <div style="margin-top:14px;display:flex;align-items:center;gap:11px;flex-wrap:wrap">
-      <button class="savebtn" onclick="saveClient()">💾 Save to Client Record</button>
+      <button class="savebtn no-print" type="button" data-action="save">Save to Client Record</button>
       <div class="saved" id="savedbadge">✓ Saved for Meeting 2</div>
     </div>
   </div>
@@ -386,7 +439,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
   <div class="sb">
     <div class="script"><div class="slbl">Say this</div><p>"What retirement accounts do you have that we'd be drawing from to fill that gap?"</p></div>
     <div id="acards"></div>
-    <button class="abtn" onclick="addACard()">+ Add Account</button>
+    <button class="abtn no-print" type="button" data-action="add-account">+ Add Account</button>
     <div class="cscript">
       <div class="slbl">The close</div>
       <p>"Here's what I'd like to do before we meet again — let me actually look under the hood on these. Real performance numbers, what they're costing you to own, and what income they're realistically on track to generate. Nobody's ever done that breakdown for most people."</p>
@@ -400,11 +453,11 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
   <div class="sh gold"><div class="sn">✓</div><div class="st">Before You Leave</div></div>
   <div class="sb">
     <ul class="cl">
-      <li><input type="checkbox"> Statements collected (or agreed to send)</li>
-      <li><input type="checkbox"> Second appointment scheduled</li>
-      <li><input type="checkbox"> All account types and balances noted</li>
-      <li><input type="checkbox"> Income gap calculated and saved</li>
-      <li><input type="checkbox"> They confirmed accounts are designed to cover the gap</li>
+      <li><input type="checkbox" id="chkStatements"> Statements collected (or agreed to send)</li>
+      <li><input type="checkbox" id="chkAppt"> Second appointment scheduled</li>
+      <li><input type="checkbox" id="chkAccounts"> All account types and balances noted</li>
+      <li><input type="checkbox" id="chkGap"> Income gap calculated and saved</li>
+      <li><input type="checkbox" id="chkConfirmed"> They confirmed accounts are designed to cover the gap</li>
     </ul>
     <div class="gbar">
       <div class="gico">🎯</div>
@@ -418,561 +471,6 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal);cursor:poin
 </div>
 </div>
 
-<script>
-const $=id=>document.getElementById(id);
-function fmt(n){if(!n||isNaN(n))return'$0';return'$'+Math.round(n).toLocaleString()}
-function fmtGap(gap,des){if(!des)return{t:'—',ok:false};if(gap<=0)return{t:'Covered ✓',ok:true};return{t:fmt(gap),ok:false}}
-
-// ── COUPLE/SINGLE ─────────────────────────────────────────
-let isCouple=true;
-function setCouple(v){
-  isCouple=v;
-  $('tog-couple').className=v?'on':'';
-  $('tog-single').className=v?'':'on';
-  document.querySelectorAll('.c2f,.cpl-sc,.cpl-th,.cpl-show').forEach(el=>el.classList.toggle('hidden',!v));
-  document.querySelectorAll('.cpl-hide').forEach(el=>el.classList.toggle('hidden',v));
-  refreshNames();calculate();
-}
-
-// ── NAMES ─────────────────────────────────────────────────
-function refreshNames(){
-  const c1=$('c1name').value||'Client 1';
-  const c2=$('c2name').value||'Client 2';
-  $('sc-c1-lbl').textContent='If '+c1+' Passes';
-  $('sc-c2-lbl').textContent='If '+c2+' Passes';
-  calculate();
-}
-
-// ── CURRENT INCOME ROWS ───────────────────────────────────
-let circ=0;
-function addCIRow(d={}){
-  const id=circ++;
-  const tr=document.createElement('tr');tr.id='ci'+id;
-  tr.innerHTML=`
-    <td><input type="text" value="${d.src||''}" placeholder="Employer / source..." style="min-width:120px"></td>
-    <td><select class="ci-who" style="min-width:80px">
-      <option value="">Who?</option>
-      <option value="c1" ${d.who==='c1'?'selected':''}>Client 1</option>
-      <option value="c2" ${d.who==='c2'?'selected':''}>Client 2</option>
-    </select></td>
-    <td><select class="ci-type" style="min-width:100px">
-      <option value="ft" ${(d.type||'ft')==='ft'?'selected':''}>Full-time</option>
-      <option value="pt" ${d.type==='pt'?'selected':''}>Part-time</option>
-      <option value="self" ${d.type==='self'?'selected':''}>Self-employed</option>
-      <option value="other" ${d.type==='other'?'selected':''}>Other</option>
-    </select></td>
-    <td><input type="number" value="${d.amt||''}" placeholder="0" oninput="calculate()" class="ci-amt" style="min-width:80px"></td>
-    <td><input type="number" value="${d.stopAge||''}" placeholder="age" class="ci-stop" style="min-width:60px"></td>
-    <td><input type="text" value="${d.note||''}" placeholder="Notes..." style="min-width:90px"></td>
-    <td><button class="dbtn" onclick="rmCI('ci${id}')">✕</button></td>`;
-  $('cirows').appendChild(tr);calculate();
-}
-function rmCI(id){const r=$(id);if(r){r.remove();calculate();}}
-
-// ── INCOME ROWS ───────────────────────────────────────────
-let irc=0;
-const defIncome=[
-  {src:'Social Security',own:'c1',timing:'now',dtype:'ss'},
-  {src:'Social Security',own:'c2',timing:'now',dtype:'ss'},
-  {src:'Pension',own:'c1',timing:'now',dtype:'pension'},
-  {src:'Rental Income',own:'joint',timing:'now',dtype:'other'},
-];
-
-function deathOpts(dtype){
-  if(dtype==='ss') return `
-    <option value="">Not sure yet</option>
-    <option value="ss_higher">Survivor keeps higher of the two SS amounts</option>
-    <option value="ss_claim">Survivor may claim on deceased's record</option>
-    <option value="ss_none">Survivor gets nothing from SS</option>
-    <option value="tbd">Need to find out</option>`;
-  if(dtype==='pension') return `
-    <option value="">Not sure yet</option>
-    <option value="cont">J&amp;S 100% — continues in full</option>
-    <option value="js50">J&amp;S 50% — half continues</option>
-    <option value="reduced">J&amp;S other % — enter amount</option>
-    <option value="stops">Life only — stops entirely</option>
-    <option value="tbd">Don't know which option was elected</option>`;
-  return `
-    <option value="">Not sure yet</option>
-    <option value="cont">Continues in full</option>
-    <option value="reduced">Reduces — enter survivor amount</option>
-    <option value="stops">Stops entirely</option>
-    <option value="tbd">Need to find out</option>`;
-}
-
-function addIRow(d={}){
-  const id=irc++;
-  const tr=document.createElement('tr');tr.id='ir'+id;
-  const dtype=d.dtype||'other';
-  const timing=d.timing||'now';
-  tr.innerHTML=`
-    <td><input type="text" value="${d.src||''}" placeholder="SS, Pension, Rental, Annuity..." oninput="calculate()" style="min-width:110px"></td>
-    <td><select class="own-sel" onchange="calculate()" style="min-width:80px">
-      <option value="">?</option>
-      <option value="c1" ${d.own==='c1'?'selected':''}>Client 1</option>
-      <option value="c2" ${d.own==='c2'?'selected':''}>Client 2</option>
-      <option value="joint" ${d.own==='joint'?'selected':''}>Joint</option>
-    </select></td>
-    <td><input type="number" placeholder="0" oninput="refreshSur(${id});calculate()" class="iamt" style="min-width:75px"></td>
-    <td>
-      <div class="timing-cell">
-        <select class="itiming" onchange="onTimingChange(this,${id})" style="min-width:160px">
-          <option value="now" ${timing==='now'?'selected':''}>Active now</option>
-          <option value="starts_age" ${timing==='starts_age'?'selected':''}>Not yet — starts at age...</option>
-          <option value="stops_age" ${timing==='stops_age'?'selected':''}>Active now, stops at age...</option>
-          <option value="never" ${timing==='never'?'selected':''}>Not active / placeholder</option>
-        </select>
-        <div class="age-input-wrap" id="agewrap${id}" style="display:${(timing==='starts_age'||timing==='stops_age')?'block':'none'}">
-          <input type="number" class="age-val" placeholder="age" value="${d.ageVal||''}" oninput="calculate()" style="max-width:70px;display:inline-block">
-          <label id="agelbl${id}">${timing==='starts_age'?'start age':'stop age'}</label>
-        </div>
-      </div>
-    </td>
-    <td class="cpl-th">
-      <select class="ideath" onchange="onDeathChange(this,${id})" style="min-width:175px" data-dtype="${dtype}">
-        ${deathOpts(dtype)}
-      </select>
-      <div class="red-wrap" id="rw${id}"></div>
-    </td>
-    <td class="cpl-th" id="sur${id}"><span class="sr unk">—</span></td>
-    <td style="text-align:center"><input type="checkbox" class="idup" onchange="calculate()" style="width:17px;height:17px;accent-color:var(--teal);cursor:pointer" ${d.dup?'checked':''}></td>
-    <td><input type="text" placeholder="Notes..." style="min-width:90px" value="${d.note||''}"></td>
-    <td><button class="dbtn" onclick="rmIR('ir${id}')">✕</button></td>`;
-  $('irows').appendChild(tr);
-  tr.querySelector('.ideath').addEventListener('change',function(){onDeathChange(this,id);calculate();});
-  calculate();
-}
-
-function onTimingChange(sel,id){
-  const val=sel.value;
-  const wrap=$('agewrap'+id);
-  const lbl=$('agelbl'+id);
-  if(val==='starts_age'||val==='stops_age'){
-    wrap.style.display='block';
-    if(lbl)lbl.textContent=val==='starts_age'?'start age':'stop age';
-  } else {
-    wrap.style.display='none';
-  }
-  calculate();
-}
-
-function isRowActive(row){
-  const timing=row.querySelector('.itiming')?.value||'now';
-  if(timing==='never')return false;
-  if(timing==='now')return true;
-  // starts_age: active only if we're past that age — we treat as inactive for "now" view
-  // For simplicity: starts_age = not active now, stops_age = active now
-  if(timing==='starts_age')return false;
-  if(timing==='stops_age')return true;
-  return true;
-}
-
-function refreshSur(id){
-  const row=$('ir'+id);if(!row)return;
-  const sel=row.querySelector('.ideath');if(sel)onDeathChange(sel,id);
-}
-
-function onDeathChange(sel,id){
-  const val=sel.value;
-  const dtype=sel.dataset.dtype||'other';
-  const row=$('ir'+id);
-  const amt=parseFloat(row.querySelector('.iamt')?.value)||0;
-  const cell=$('sur'+id);
-  const rw=$('rw'+id);
-  if(rw)rw.innerHTML='';
-
-  // Collect SS amounts for higher_ss
-  let ssC1=0,ssC2=0;
-  document.querySelectorAll('#irows tr').forEach(r=>{
-    const dt=r.querySelector('.ideath')?.dataset?.dtype||'';
-    if(dt!=='ss')return;
-    const own=r.querySelector('.own-sel')?.value||'';
-    const a=parseFloat(r.querySelector('.iamt')?.value)||0;
-    if(own==='c1')ssC1=a;
-    if(own==='c2')ssC2=a;
-  });
-
-  if(val==='ss_higher'){
-    const higher=Math.max(ssC1,ssC2);
-    const flag=(ssC1===0||ssC2===0)?'<span class="ss-flag">⚠ Only one SS amount entered</span>':'';
-    cell.innerHTML=`<span class="sr">${fmt(higher)}/mo</span>${flag}`;
-  } else if(val==='ss_claim'){
-    cell.innerHTML=`<span class="sr unk">May claim — verify</span>`;
-  } else if(val==='ss_none'){
-    cell.innerHTML=`<span class="sr stop">$0</span>`;
-  } else if(val==='cont'){
-    cell.innerHTML=`<span class="sr">${fmt(amt)}/mo</span>`;
-  } else if(val==='stops'){
-    cell.innerHTML=`<span class="sr stop">$0 — stops</span>`;
-  } else if(val==='js50'){
-    cell.innerHTML=`<span class="sr">${fmt(Math.round(amt*.5))}/mo (50%)</span>`;
-  } else if(val==='reduced'){
-    const inp=document.createElement('input');
-    inp.type='number';inp.className='red-inp';inp.placeholder='Survivor amt/mo';
-    inp.style.cssText='min-width:100px;padding:5px 7px;font-size:.78rem;margin-top:4px;display:block';
-    inp.oninput=function(){cell.innerHTML=`<span class="sr">${fmt(parseFloat(this.value)||0)}/mo</span>`;calculate();};
-    if(rw)rw.appendChild(inp);
-    cell.innerHTML=`<span class="sr unk">Enter amt →</span>`;
-  } else if(val==='tbd'){
-    cell.innerHTML=`<span class="sr stop">$0 (assumed — verify)</span>`;
-  } else {
-    cell.innerHTML=`<span class="sr stop">$0 (assumed)</span>`;
-  }
-  calculate();
-}
-function rmIR(id){const r=$(id);if(r){r.remove();calculate();}}
-
-// ── LIABILITY ROWS ────────────────────────────────────────
-let lrc=0;
-const defLiab=[{desc:'Primary Mortgage'},{desc:'Credit Cards / Other Debt'}];
-function addLRow(d={}){
-  const id=lrc++;
-  const tr=document.createElement('tr');tr.id='lr'+id;
-  tr.innerHTML=`
-    <td><input type="text" value="${d.desc||''}" placeholder="Mortgage, car, cards..." style="min-width:130px"></td>
-    <td><input type="number" placeholder="0" style="min-width:90px" class="lbal"></td>
-    <td><input type="number" placeholder="0" oninput="calculate()" class="lpay" style="min-width:80px"></td>
-    <td><input type="number" placeholder="yrs" style="min-width:55px" class="lyrs"></td>
-    <td><input type="text" placeholder="Notes..." style="min-width:100px"></td>
-    <td><button class="dbtn" onclick="rmLR('lr${id}')">✕</button></td>`;
-  $('lrows').appendChild(tr);calculate();
-}
-function rmLR(id){const r=$(id);if(r){r.remove();calculate();}}
-
-// ── ACCOUNT CARDS ─────────────────────────────────────────
-let acc=0;
-function addACard(d={}){
-  const id=acc++;
-  const card=document.createElement('div');card.className='acard';card.id='ac'+id;
-  const tv=d.type||'';
-  card.innerHTML=`
-    <div class="ach"><div class="act">Account ${id+1}</div><button class="adel" onclick="rmAC('ac${id}')">✕</button></div>
-    <div class="acb">
-      <div class="fg fg4">
-        <div class="f"><label>Owner</label><select><option value="">Not sure</option><option>Client 1</option><option>Client 2</option><option>Joint</option></select></div>
-        <div class="f"><label>Account Type</label>
-          <select class="atype-sel" onchange="toggleAnn(this,'ann${id}')" id="atype${id}">
-            <option value="">Not sure</option><option value="401k">401(k)</option><option value="ira">IRA (Traditional)</option>
-            <option value="roth">Roth IRA</option><option value="403b">403(b)</option><option value="457">457</option>
-            <option value="tsp">TSP</option><option value="fia">FIA</option><option value="annuity">Annuity</option>
-            <option value="brokerage">Brokerage</option><option value="pension">Pension</option><option value="other">Other</option>
-          </select></div>
-        <div class="f"><label>Approximate Balance</label><input type="number" placeholder="0" class="abal" oninput="calculate()"></div>
-        <div class="f"><label>Tax Status</label><select><option value="">Not sure</option><option>Pre-tax</option><option>Roth / After-tax</option><option>Mixed</option></select></div>
-      </div>
-      <div class="fg fg4">
-        <div class="f"><label>Know avg rate of return (last 5 yrs)?</label><select><option value="idk">No / Not sure</option><option value="yes">Yes</option><option value="approx">Rough idea</option></select></div>
-        <div class="f"><label>Know what fees they're paying?</label><select><option value="idk">No / Not sure</option><option value="yes">Yes</option><option value="approx">Rough idea</option></select></div>
-        <div class="f"><label>Know how much income it will generate?</label><select><option value="idk">No / Not sure</option><option value="yes">Yes</option><option value="approx">Rough idea</option></select></div>
-        <div class="f"><label>Statements — collected?</label><select><option value="no">Not yet</option><option value="yes">Yes — in hand</option><option value="sending">They're sending</option><option value="online">Online access only</option></select></div>
-      </div>
-      <div id="ann${id}" style="display:none" class="annuity-section">
-        <div class="annuity-title">🔵 Annuity / FIA Details</div>
-        <div class="fg fg3">
-          <div class="f"><label>Current Phase</label>
-            <select onchange="togglePhase(this,'${id}')">
-              <option value="">Not sure</option>
-              <option value="accum">Accumulation — not drawing yet</option>
-              <option value="draw">Draw phase — GIR not yet on</option>
-              <option value="gir">GIR active — income flowing</option>
-            </select></div>
-          <div class="f"><label>Notes on this annuity</label><input type="text" placeholder="Carrier, product, anything notable..."></div>
-          <div class="f"></div>
-        </div>
-        <div id="ph-accum-${id}" style="display:none">
-          <div class="fg fg3">
-            <div class="f"><label>Death Benefit Type</label><select><option value="">Not sure</option><option>Account value</option><option>Return of premium</option><option>Stepped-up / highest anniversary value</option><option>Enhanced death benefit rider</option></select></div>
-            <div class="f"><label>Death benefit to survivor as...</label><select><option value="">Not sure</option><option>Lump sum</option><option>Continued income</option><option>Don't know</option></select></div>
-            <div class="f"><label>Planned income start age</label><input type="number" placeholder="e.g. 70"></div>
-          </div>
-        </div>
-        <div id="ph-draw-${id}" style="display:none">
-          <div class="fg fg4">
-            <div class="f"><label>Current monthly draw</label><input type="number" placeholder="0"></div>
-            <div class="f"><label>Planned GIR start age</label><input type="number" placeholder="e.g. 72"></div>
-            <div class="f"><label>Projected GIR income / mo</label><input type="number" placeholder="0"></div>
-            <div class="f"><label>GIR survivorship</label><select><option value="">Not sure</option><option>Continues in full</option><option>Reduced amount</option><option>Stops entirely</option><option>Don't know</option></select></div>
-          </div>
-          <div class="fg fg2">
-            <div class="f"><label>Remaining death benefit to survivor?</label><select><option value="">Not sure</option><option>Yes — account value passes</option><option>Yes — return of premium</option><option>No — nothing passes</option><option>Don't know</option></select></div>
-            <div class="f"><label>Notes</label><input type="text" placeholder="Anything else..."></div>
-          </div>
-        </div>
-        <div id="ph-gir-${id}" style="display:none">
-          <div class="fg fg4">
-            <div class="f"><label>GIR monthly income</label><input type="number" placeholder="0"></div>
-            <div class="f"><label>GIR survivorship</label><select><option value="">Not sure</option><option>Continues in full</option><option>Reduced amount</option><option>Stops entirely</option><option>Don't know</option></select></div>
-            <div class="f"><label>Reduced survivorship amount / mo</label><input type="number" placeholder="0 if N/A"></div>
-            <div class="f"><label>Remaining account value to survivor?</label><select><option value="">Not sure</option><option>Yes</option><option>No — income exhausted principal</option><option>Don't know</option></select></div>
-          </div>
-        </div>
-      </div>
-      <div style="margin-top:10px"><label>Account Notes / Things to look into</label><input type="text" placeholder="Flag anything unclear or TBD..."></div>
-    </div>`;
-  $('acards').appendChild(card);
-  if(tv==='fia'||tv==='annuity'){const s=$('ann'+id);if(s)s.style.display='block';}
-  calculate();
-}
-function rmAC(id){const c=$(id);if(c){c.remove();calculate();}}
-function toggleAnn(sel,annId){const s=$(annId);if(!s)return;s.style.display=(sel.value==='fia'||sel.value==='annuity')?'block':'none';}
-function togglePhase(sel,id){['accum','draw','gir'].forEach(p=>{const el=$('ph-'+p+'-'+id);if(el)el.style.display=sel.value===p?'block':'none';});}
-
-// ── CALCULATE ─────────────────────────────────────────────
-function calculate(){
-  const des=parseFloat($('desired').value)||0;
-  const hc=parseFloat($('healthcare').value)||0;
-  const stated=parseFloat($('statedGap').value)||0;
-  const c1=$('c1name').value||'Client 1';
-  const c2=$('c2name').value||'Client 2';
-  $('sc-c1-lbl').textContent='If '+c1+' Passes';
-  $('sc-c2-lbl').textContent='If '+c2+' Passes';
-
-  // Collect SS amounts
-  let ssC1=0,ssC2=0;
-  document.querySelectorAll('#irows tr').forEach(row=>{
-    const dtype=row.querySelector('.ideath')?.dataset?.dtype||'';
-    if(dtype!=='ss')return;
-    const own=row.querySelector('.own-sel')?.value||'';
-    const amt=parseFloat(row.querySelector('.iamt')?.value)||0;
-    if(own==='c1')ssC1=amt;
-    if(own==='c2')ssC2=amt;
-  });
-
-  // Build income totals — only "active now" rows count
-  let bothInc=0,c1SurInc=0,c2SurInc=0;
-  let retOnly=0;
-  let c1HasSS=false,c2HasSS=false; // track whether SS is using ss_higher
-
-  document.querySelectorAll('#irows tr').forEach(row=>{
-    const own=row.querySelector('.own-sel')?.value||'';
-    const amt=parseFloat(row.querySelector('.iamt')?.value)||0;
-    const death=row.querySelector('.ideath')?.value||'';
-    const dtype=row.querySelector('.ideath')?.dataset?.dtype||'other';
-    const redInp=row.querySelector('.red-inp');
-    const redAmt=redInp?(parseFloat(redInp.value)||0):0;
-    const isDup=row.querySelector('.idup')?.checked||false;
-    const active=isRowActive(row);
-    if(!active)return;
-    if(isDup)return;
-
-    retOnly+=amt;
-    bothInc+=amt;
-
-    // Skip SS rows from per-row survivor calc — handled separately below
-    if(dtype==='ss'&&death==='ss_higher'){
-      if(own==='c1')c1HasSS=true;
-      if(own==='c2')c2HasSS=true;
-      // Add to both living income already done above
-      // Survivor income handled after loop
-      c1SurInc+=amt; // c1 alive: keeps own SS
-      c2SurInc+=amt; // c2 alive: keeps own SS
-      return;
-    }
-
-    // Survivor amount — default to 0 if unknown (conservative)
-    let surAmt=0;
-    if(death==='stops')surAmt=0;
-    else if(death==='cont')surAmt=amt;
-    else if(death==='reduced')surAmt=redAmt;
-    else if(death==='js50')surAmt=Math.round(amt*.5);
-    else if(death==='ss_claim')surAmt=0;
-    else if(death==='ss_none')surAmt=0;
-    else surAmt=0; // tbd, not sure yet — assume 0 (conservative)
-
-    if(own==='c1'){
-      c1SurInc+=amt;   // c1 alive: keeps own
-      c2SurInc+=surAmt; // c1 dies: c2 gets surAmt
-    } else if(own==='c2'){
-      c2SurInc+=amt;   // c2 alive: keeps own
-      c1SurInc+=surAmt; // c2 dies: c1 gets surAmt
-    } else if(own==='joint'){
-      c1SurInc+=surAmt;
-      c2SurInc+=surAmt;
-    }
-  });
-
-  // SS survivor correction: when one person dies, survivor keeps the HIGHER of the two SS amounts
-  // Remove each person's own SS from survivor totals, then add max(ssC1,ssC2) once
-  if(c1HasSS||c2HasSS){
-    const higherSS=Math.max(ssC1,ssC2);
-    // If c1 dies: c2 survivor SS = max(ssC1,ssC2), replace c2's own SS already added
-    c2SurInc-=ssC2; // remove c2's own SS (added above)
-    c2SurInc+=higherSS; // add the higher of the two
-    // If c2 dies: c1 survivor SS = max(ssC1,ssC2), replace c1's own SS already added
-    c1SurInc-=ssC1; // remove c1's own SS (added above)
-    c1SurInc+=higherSS; // add the higher of the two
-  }
-
-  // Income table footer
-  $('itotal').textContent=fmt(retOnly);
-  if(isCouple){
-    $('isurtotal').innerHTML=
-      `<span style="font-size:.7rem;opacity:.7">If ${c1} passes: </span><strong>${fmt(c2SurInc)}</strong><br>`+
-      `<span style="font-size:.7rem;opacity:.7">If ${c2} passes: </span><strong>${fmt(c1SurInc)}</strong>`;
-  }
-
-  const totalDesired=des+hc;
-
-  // Gap cards
-  const bothGap=Math.max(0,totalDesired-bothInc);
-  $('sc-both-inc').textContent=fmt(bothInc);
-  $('sc-both-des').textContent=fmt(totalDesired);
-  const bg=fmtGap(bothGap,totalDesired);
-  $('sc-both-gap').textContent=bg.t;$('sc-both-gap').className='scgv'+(bg.ok?' ok':'');
-
-  if(isCouple){
-    const c1Gap=Math.max(0,totalDesired-c1SurInc);
-    const c2Gap=Math.max(0,totalDesired-c2SurInc);
-    $('sc-c1-inc').textContent=fmt(c1SurInc);$('sc-c1-des').textContent=fmt(totalDesired);
-    const c1g=fmtGap(c1Gap,totalDesired);$('sc-c1-gap').textContent=c1g.t;$('sc-c1-gap').className='scgv'+(c1g.ok?' ok':'');
-    $('sc-c2-inc').textContent=fmt(c2SurInc);$('sc-c2-des').textContent=fmt(totalDesired);
-    const c2g=fmtGap(c2Gap,totalDesired);$('sc-c2-gap').textContent=c2g.t;$('sc-c2-gap').className='scgv'+(c2g.ok?' ok':'');
-  }
-
-  // Stated gap
-  const sgrow=$('sgrow');
-  if(stated>0){sgrow.classList.add('show');$('sgdisp').textContent=fmt(stated)+'/mo (their words)';}
-  else sgrow.classList.remove('show');
-
-  // Liabilities
-  let lt=0;document.querySelectorAll('.lpay').forEach(el=>{lt+=parseFloat(el.value)||0;});$('ltotal').textContent=fmt(lt);
-
-  // Savings reality check
-  let totBal=0;document.querySelectorAll('.abal').forEach(el=>{totBal+=parseFloat(el.value)||0;});
-  const rea=$('reality');
-  if(totBal>0){
-    rea.style.display='block';
-    // Use a reasonable retirement age — look for oldest client or default 65
-    const age=parseFloat($('c1name').value?'65':'65')||65;
-    const yrs=Math.max(1,90-65);
-    const draw=totBal/(yrs*12);
-    $('r-bal').textContent=fmt(totBal);$('r-draw').textContent=fmt(draw)+'/mo';
-  } else {rea.style.display='none';}
-}
-
-// ── CLIENT MANAGER ────────────────────────────────────────
-let curKey=null;
-function allClients(){try{return JSON.parse(localStorage.getItem('ba_m1_clients')||'{}')}catch(e){return{}}}
-function saveAll(c){try{localStorage.setItem('ba_m1_clients',JSON.stringify(c))}catch(e){}}
-
-function snap(){
-  const ci=[];
-  document.querySelectorAll('#cirows tr').forEach(row=>{
-    const ins=row.querySelectorAll('input');
-    ci.push({src:ins[0]?.value||'',who:row.querySelector('.ci-who')?.value||'',type:row.querySelector('.ci-type')?.value||'',amt:ins[3]?.value||'',stopAge:ins[4]?.value||'',note:ins[5]?.value||''});
-  });
-  const income=[];
-  document.querySelectorAll('#irows tr').forEach(row=>{
-    income.push({
-      src:row.querySelector('input[type=text]')?.value||'',
-      own:row.querySelector('.own-sel')?.value||'',
-      amt:row.querySelector('.iamt')?.value||'',
-      timing:row.querySelector('.itiming')?.value||'now',
-      ageVal:row.querySelector('.age-val')?.value||'',
-      dtype:row.querySelector('.ideath')?.dataset?.dtype||'other',
-      death:row.querySelector('.ideath')?.value||'',
-      red:row.querySelector('.red-inp')?.value||'',
-      dup:row.querySelector('.idup')?.checked||false,
-      note:row.querySelectorAll('input[type=text]')[1]?.value||''
-    });
-  });
-  const liabs=[];
-  document.querySelectorAll('#lrows tr').forEach(row=>{
-    const ins=row.querySelectorAll('input');
-    liabs.push({desc:ins[0]?.value||'',bal:ins[1]?.value||'',pay:ins[2]?.value||'',yrs:ins[3]?.value||'',note:ins[4]?.value||''});
-  });
-  return{isCouple,c1name:$('c1name').value,c2name:$('c2name').value,mdate:$('mdate').value,refby:$('refby').value,desired:$('desired').value,healthcare:$('healthcare').value,statedGap:$('statedGap').value,mnotes:$('mnotes').value,ci,income,liabs,savedAt:new Date().toLocaleString()};
-}
-
-function saveClient(){
-  const c1=$('c1name').value.trim();if(!c1){setStatus('Add a client name first',false);return;}
-  const c2=$('c2name').value.trim();const lbl=isCouple&&c2?c1+' & '+c2:c1;
-  const key=curKey||('c_'+Date.now());curKey=key;
-  const clients=allClients();clients[key]={lbl,data:snap()};saveAll(clients);
-  refreshSel(key);$('delBtn').style.display='inline-block';setStatus('Saved — '+lbl,true);
-  $('savedbadge').classList.add('show');setTimeout(()=>$('savedbadge').classList.remove('show'),3000);
-}
-
-function loadClient(){
-  const key=$('clientSel').value;if(!key)return;
-  const rec=allClients()[key];if(!rec)return;
-  curKey=key;restore(rec.data);$('delBtn').style.display='inline-block';setStatus('Loaded — '+rec.lbl,true);
-}
-
-function newClient(){
-  if(!confirm('Start a fresh form? Unsaved changes will be lost.'))return;
-  curKey=null;clearForm();$('clientSel').value='';$('delBtn').style.display='none';setStatus('New client — form cleared',false);
-}
-
-function deleteClient(){
-  if(!curKey)return;
-  const clients=allClients();const lbl=clients[curKey]?.lbl||'this client';
-  if(!confirm('Delete record for '+lbl+'? Cannot be undone.'))return;
-  delete clients[curKey];saveAll(clients);curKey=null;refreshSel(null);clearForm();$('delBtn').style.display='none';setStatus('Record deleted',false);
-}
-
-function refreshSel(selKey){
-  const sel=$('clientSel');const clients=allClients();
-  sel.innerHTML='<option value="">— Select saved client —</option>';
-  Object.entries(clients).sort((a,b)=>(b[1].data?.savedAt||'').localeCompare(a[1].data?.savedAt||'')).forEach(([key,rec])=>{
-    const opt=document.createElement('option');opt.value=key;
-    opt.textContent=rec.lbl+(rec.data?.savedAt?' ('+rec.data.savedAt+')':'');
-    if(key===selKey)opt.selected=true;sel.appendChild(opt);
-  });
-}
-
-function setStatus(msg,ok){
-  const el=$('cstat');el.textContent=msg;el.className='cstat'+(ok?' ok':'');
-  setTimeout(()=>{el.textContent='';el.className='cstat';},4000);
-}
-
-function clearForm(){
-  ['c1name','c2name','mdate','refby','desired','healthcare','statedGap','mnotes'].forEach(id=>{const el=$(id);if(el)el.value='';});
-  const today=new Date();$('mdate').value=(today.getMonth()+1)+'/'+today.getDate()+'/'+today.getFullYear();
-  $('cirows').innerHTML='';$('irows').innerHTML='';$('lrows').innerHTML='';$('acards').innerHTML='';
-  circ=0;irc=0;lrc=0;acc=0;
-  [{who:'c1'},{who:'c2'}].forEach(d=>addCIRow(d));
-  defIncome.forEach(d=>addIRow(d));
-  defLiab.forEach(d=>addLRow(d));
-  addACard();setCouple(true);
-}
-
-function restore(d){
-  if(!d)return;
-  ['c1name','c2name','mdate','refby','desired','healthcare','statedGap','mnotes'].forEach(id=>{const el=$(id);if(el)el.value=d[id]||'';});
-  setCouple(d.isCouple!==false);
-  $('cirows').innerHTML='';circ=0;(d.ci||[{who:'c1'},{who:'c2'}]).forEach(r=>addCIRow(r));
-  $('irows').innerHTML='';irc=0;
-  (d.income||[]).forEach(row=>{
-    addIRow({src:row.src,own:row.own,timing:row.timing,ageVal:row.ageVal,dtype:row.dtype||'other',dup:row.dup,note:row.note});
-    const id=irc-1;const tr=$('ir'+id);
-    if(tr){
-      tr.querySelector('.iamt').value=row.amt||'';
-      const ds=tr.querySelector('.ideath');
-      if(ds){ds.value=row.death||'';onDeathChange(ds,id);
-        if((row.death==='reduced'||row.death==='js50')&&row.red){const ri=tr.querySelector('.red-inp');if(ri)ri.value=row.red;}}
-      const dup=tr.querySelector('.idup');if(dup)dup.checked=row.dup||false;
-      const av=tr.querySelector('.age-val');if(av)av.value=row.ageVal||'';
-    }
-  });
-  $('lrows').innerHTML='';lrc=0;
-  (d.liabs||[]).forEach(row=>{
-    addLRow({desc:row.desc});const id=lrc-1;const tr=$('lr'+id);
-    if(tr){const ins=tr.querySelectorAll('input');if(ins[1])ins[1].value=row.bal||'';if(ins[2])ins[2].value=row.pay||'';if(ins[3])ins[3].value=row.yrs||'';if(ins[4])ins[4].value=row.note||'';}
-  });
-  $('acards').innerHTML='';acc=0;addACard();
-  refreshNames();calculate();
-}
-
-// ── INIT ──────────────────────────────────────────────────
-window.onload=function(){
-  const today=new Date();
-  $('mdate').value=(today.getMonth()+1)+'/'+today.getDate()+'/'+today.getFullYear();
-  [{who:'c1'},{who:'c2'}].forEach(d=>addCIRow(d));
-  defIncome.forEach(d=>addIRow(d));
-  defLiab.forEach(d=>addLRow(d));
-  addACard();refreshSel(null);setCouple(true);
-};
-</script>
+<script type="module" src="/meeting1-app.js?v=2"></script>
 </body>
 </html>
