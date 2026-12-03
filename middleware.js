@@ -6,11 +6,7 @@
  * otherwise to the built-in hash. The plaintext password is not stored.
  */
 import { next } from '@vercel/functions';
-
-const DEFAULT_PASSWORD_SHA256 =
-  '9f557a1f18a64decf62672a04a1f85041c82217f2acc95969b3684030ac3e8da';
-
-const REALM = 'Banks Advantage Internal';
+import { unauthorizedResponse, verifyAuthorizationHeader } from './lib/internal-auth.js';
 
 const PROTECTED_PAGES = [
   'cwc',
@@ -60,15 +56,6 @@ export const config = {
     '/api/:path*',
   ],
 };
-
-function expectedPasswordHash() {
-  const fromEnv = process.env.INTERNAL_PASSWORD_SHA256;
-  const value =
-    typeof fromEnv === 'string' && fromEnv.trim() !== ''
-      ? fromEnv.trim().toLowerCase()
-      : DEFAULT_PASSWORD_SHA256;
-  return /^[0-9a-f]{64}$/.test(value) ? value : null;
-}
 
 function normalizePath(pathname) {
   let path = pathname || '/';
@@ -120,63 +107,11 @@ function isProtectedPath(pathname) {
   );
 }
 
-function passwordBytes(request) {
-  const header = request.headers.get('authorization');
-  if (!header) return null;
-  const match = /^Basic\s+([A-Za-z0-9+/_=-]+)\s*$/i.exec(header);
-  if (!match) return null;
-  let binary;
-  try {
-    binary = atob(match[1]);
-  } catch {
-    return null;
-  }
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i) & 0xff;
-  const separator = bytes.indexOf(0x3a);
-  if (separator === -1) return null;
-  return bytes.subarray(separator + 1);
-}
-
-async function sha256Hex(bytes) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const view = new Uint8Array(digest);
-  let hex = '';
-  for (let i = 0; i < view.length; i++) {
-    hex += view[i].toString(16).padStart(2, '0');
-  }
-  return hex;
-}
-
-function hashesMatch(actual, expected) {
-  if (actual.length !== expected.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < actual.length; i++) {
-    mismatch |= actual.charCodeAt(i) ^ expected.charCodeAt(i);
-  }
-  return mismatch === 0;
-}
-
-function unauthorized() {
-  return new Response('Authentication required', {
-    status: 401,
-    headers: {
-      'WWW-Authenticate': `Basic realm="${REALM}"`,
-      'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'no-store',
-    },
-  });
-}
-
 export default async function middleware(request) {
   const url = new URL(request.url);
   if (!isProtectedPath(url.pathname)) return next();
-
-  const expected = expectedPasswordHash();
-  const password = passwordBytes(request);
-  if (!expected || !password) return unauthorized();
-
-  const actual = await sha256Hex(password);
-  if (!hashesMatch(actual, expected)) return unauthorized();
+  if (!(await verifyAuthorizationHeader(request.headers.get('authorization')))) {
+    return unauthorizedResponse();
+  }
   return next();
 }
