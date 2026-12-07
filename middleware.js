@@ -8,7 +8,7 @@
 import { next } from '@vercel/functions';
 
 const DEFAULT_PASSWORD_SHA256 =
-  '9f557a1f18a64decf62672a04a1f85041c82217f2acc95969b3684030ac3e8da';
+  'd5791f41b8968a5d43cb44f3ab37300f3a52b233f24c8b2056c0e3dca763c4ac';
 
 const REALM = 'Banks Advantage Internal';
 
