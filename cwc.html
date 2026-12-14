@@ -308,6 +308,37 @@ select option{background:#FFFFFF !important;color:#1D2733 !important;}
 .appt-sidebar-item.ap-due .ap-name,
 .appt-sidebar-item.ap-due .ap-time,
 .appt-sidebar-item.ap-due .ap-meta{color:#FFFFFF !important;}
+/* Callbacks share the schedule with appointments but stay amber, including when
+   they are due or overdue. The red fill is reserved for appointments. */
+.appt-sidebar-item.ap-callback{border-left-color:#BA7517 !important;}
+.appt-sidebar-item.ap-callback .ap-time,
+.appt-sidebar-item.ap-callback .ap-kind{color:#8A4B08 !important;}
+.appt-sidebar-item.ap-callback .ap-kind{font-weight:700 !important;}
+.appt-sidebar-item.ap-callback.ap-due{
+  background:#FFF6E8 !important;
+  border-color:#E8C48A !important;
+  border-left-color:#BA7517 !important;
+}
+.appt-sidebar-item.ap-callback.ap-due .ap-name,
+.appt-sidebar-item.ap-callback.ap-due .ap-time,
+.appt-sidebar-item.ap-callback.ap-due .ap-kind,
+.appt-sidebar-item.ap-callback.ap-due .ap-note{color:#6B3A06 !important;}
+.ap-clear{
+  display:inline-block; margin-top:8px;
+  background:#fff; border:1px solid #E3C489; color:#8A4B08;
+  border-radius:6px; font-size:11px; font-weight:700;
+  padding:3px 10px; cursor:pointer; font-family:inherit;
+}
+.cb-banner{
+  background:#FFF6E8; border:1px solid #E8C48A; border-radius:8px;
+  padding:8px 10px; margin-bottom:8px;
+}
+.cb-banner-t{font-size:12px;font-weight:700;color:#8A4B08;margin-bottom:4px;}
+.cb-banner-s{font-size:11px;color:#8A4B08;margin-bottom:6px;}
+button.cb-clear{
+  background:#BA7517; color:#fff; border:none; border-radius:6px;
+  padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; font-family:inherit;
+}
 
 /* ---- h150: the Schedule panel becomes the dark FIELD, not another light card.
    Its items are already light-grey cards, so inverting the container is what makes
@@ -3535,6 +3566,7 @@ button.opt-chip.opt-on, #apps-tab-list button.opt-chip.opt-on{
 </div>
 </div><!-- end page-outer -->
 
+<script src="/lib/callbacks.js"></script>
 <script>
 // h208: 'nooffer' is a SIT. Everywhere the app asks "did they attend", it counts.
 // The ONE place it must not appear is the close-ratio denominator - see
@@ -4232,6 +4264,7 @@ async function commitPendingDial() {
   window._dialCountSet = false; window._dialCount = 1;
   if (c) {
     const callLog = [...(c.call_log||[]), {ts:new Date().toISOString(), outcome:'No answer', dials:dialCount}];
+    try { await releaseResolvedCallbackEvents(c, callLog); } catch (e) {}
     c.call_log = callLog;
     try { await sb.from('clients').update({call_log:callLog}).eq('id', c.id); }
     catch(e) { console.error('commitPendingDial log', e); }
@@ -6667,15 +6700,11 @@ function scanOrphanAppts() {
 function getAllScheduled() {
   const out = getAllAppts().map(a => Object.assign({}, a));
 
+  // Callbacks are their own items. A callback at the same minute as an
+  // appointment is still a callback, so the dedupe keeps both.
+  scheduleCallbackItems(clients).forEach(item => out.push(item));
+
   clients.forEach(c => {
-    if (['Closed','Dead','No sale'].includes(c.status)) return;
-
-    const cb = getScheduledCallback(c);
-    if (cb && cb.callback_dt && !isCallbackResolved(c)) {
-      out.push({ clientId: c.id, clientName: c.name, datetime: cb.callback_dt,
-                 note: cb.callback_note || 'Callback', isCallback: true });
-    }
-
     if (c.status === 'Follow-up') {
       const fu = getScheduledFollowUp(c);
       if (fu && fu.datetime) {
@@ -6686,7 +6715,8 @@ function getAllScheduled() {
   });
 
   return out.filter((a, i, arr) =>
-    arr.findIndex(b => b.clientId === a.clientId && b.datetime === a.datetime) === i
+    arr.findIndex(b => b.clientId === a.clientId && b.datetime === a.datetime &&
+      !!b.isCallback === !!a.isCallback && !!b.isFollowUp === !!a.isFollowUp) === i
   ).sort((a, b) => new Date(a.datetime) - new Date(b.datetime));
 }
 
@@ -6694,15 +6724,9 @@ function renderSidebar() {
   const now = new Date();
   const todayStr = now.toDateString();
 
-  // Unresolved scheduled callbacks (resolved ones already acted on — don't re-list)
-  const callbackItems = clients.filter(c => {
-    if (['Closed','Dead','No sale'].includes(c.status)) return false;
-    const lastCb = getScheduledCallback(c);
-    return lastCb && !isCallbackResolved(c);
-  }).map(c => {
-    const lastCb = getScheduledCallback(c);
-    return {clientId: c.id, clientName: c.name, datetime: lastCb.callback_dt, note: lastCb.callback_note||'Callback', isCallback: true};
-  });
+  // Unresolved clock-timed callbacks. Resolved ones (a later call, or Clear)
+  // are already dropped by scheduleCallbackItems.
+  const callbackItems = scheduleCallbackItems(clients);
 
   // Scheduled follow-ups — chronological under their day, like everything else
   const followUpItems = clients.filter(c => c.status === 'Follow-up').map(c => {
@@ -6711,8 +6735,12 @@ function renderSidebar() {
     return {clientId: c.id, clientName: c.name, datetime: fu.datetime, note: fu.note||'', isFollowUp: true};
   }).filter(Boolean);
 
-  const todayCallbacks = callbackItems.filter(a => new Date(a.datetime).toDateString() === todayStr);
-  const futureCallbacks = callbackItems.filter(a => { const dt = new Date(a.datetime); return dt > now && dt.toDateString() !== todayStr; });
+  // Same day buckets as appointments, including previous days in Overdue.
+  // Pre-July-1-2026 items stay hidden, matching abandoned appointments.
+  const _julyCutoff = new Date('2026-07-01T00:00:00');
+  const callbackDays = partitionScheduleDays(callbackItems, now, _julyCutoff);
+  const todayCallbacks = callbackDays.today;
+  const futureCallbacks = callbackDays.later;
 
   const allAppts = getAllAppts();
   const deduped = allAppts.filter((a, i, arr) =>
@@ -6730,16 +6758,17 @@ function renderSidebar() {
     ...futureCallbacks,
     ...followUpItems.filter(a => { const dt = new Date(a.datetime); return dt > now && dt.toDateString() !== todayStr; })
   ].sort((a,b) => new Date(a.datetime)-new Date(b.datetime));
-  // Overdue: appts whose time has passed and still have no outcome logged.
-  // getAllAppts already drops any appt with a logged outcome, so anything past
-  // here still needs to be dealt with — keep it in the sidebar, loud, until logged.
-  // EXCEPTION: pre-July-1-2026 unresolved appts are old abandoned business —
-  // hide them from the sidebar (lead + history stay intact on the card).
-  const _julyCutoff = new Date('2026-07-01T00:00:00');
-  const overdueItems = deduped
-    .filter(a => { const dt = new Date(a.datetime); return dt < now && dt.toDateString() !== todayStr && dt >= _julyCutoff; })
+  // Overdue: appointments AND callbacks whose day has passed and still have
+  // no outcome. getAllAppts already drops any appt with a logged outcome.
+  // Callbacks use the same July 1 2026 floor so old abandoned ones stay off
+  // the list. They are flagged isCallback and never enter appointment counts.
+  const overdueAppts = deduped
+    .filter(a => { const dt = new Date(a.datetime); return dt < now && dt.toDateString() !== todayStr && dt >= _julyCutoff; });
+  const overdueItems = [...overdueAppts, ...callbackDays.overdue]
     .sort((a,b) => new Date(a.datetime) - new Date(b.datetime));
-  const upcoming = [...overdueItems, ...todayItems, ...futureItems].slice(0,20);
+  // Keep every overdue item. Cap only the future list so a long upcoming
+  // week cannot push a missed callback off the sidebar.
+  const upcoming = [...overdueItems, ...todayItems, ...futureItems.slice(0, 15)];
   const todayPassed = []; // folded into upcoming now
 
   function apptCard(a, passed) {
@@ -6791,7 +6820,7 @@ function renderSidebar() {
       <div class="ap-kind">${kind}</div>
     </div>`;
   }
-  function callbackCard(a) { return reminderCard(a, 'Callback', '\uD83D\uDCDE'); }
+  function callbackCard(a) { return callbackSidebarCardHtml(Object.assign({ now: now }, a)); }
 
   function followUpCard(a) { return reminderCard(a, 'Follow-up', '\uD83D\uDCCB'); }
 
@@ -8211,33 +8240,27 @@ function isFollowUpResolved(c) {
 // A callback jumps the queue ONLY if it has a real clock time. Date-only
 // callbacks (no time) go back into regular lead flow and never outrank fresh.
 function callbackHasClockTime(cl) {
-  if (!cl || !cl.callback_dt) return false;
-  if (cl.callback_has_time === true) return true;
-  if (cl.callback_has_time === false) return false;
-  // Legacy entries (no flag): the old picker defaulted blank times to 9:00 AM.
-  // Treat an exact 9:00:00 local time as "no time given" so old date-only
-  // callbacks stop behaving like a hard 9 AM commitment.
-  const d = new Date(cl.callback_dt);
-  return !(d.getHours() === 9 && d.getMinutes() === 0);
+  return callbackEntryHasClockTime(cl);
 }
 
 function getScheduledCallback(c) {
   // Returns the most recent scheduled, clock-timed callback entry, or null
-  return [...(c.call_log||[])].reverse().find(cl => cl.outcome === 'Callback' && callbackHasClockTime(cl)) || null;
+  return scheduledCallbackEntry(c && c.call_log);
 }
 
 // The callback you're currently working on this lead - most recent 'Callback'
 // entry (dated or not).
 function latestCallback(c) {
-  return [...(c.call_log||[])].reverse().find(cl => cl.outcome === 'Callback') || null;
+  return latestCallbackEntry(c && c.call_log);
 }
 
-// Leads you're actively working via callback: has a callback logged and hasn't
-// resolved or graduated to an appointment. One entry per lead. Powers both the
-// Callbacks number and the worklist - so they always agree.
+// Leads with a callback that is still owed. Logging a later call outcome, or
+// clearing the callback, takes the lead off this list. One entry per lead.
+// Powers both the Callbacks number and the worklist, so they always agree.
+// This is a live working list, not the historical callbacks stat.
 function activeCallbackLeads() {
   const EXCL = ['Closed','Dead','No sale','No show','Appointment set'];
-  return clients.filter(c => !EXCL.includes(c.status) && (c.call_log||[]).some(cl => cl.outcome === 'Callback'));
+  return clients.filter(c => !EXCL.includes(c.status) && latestCallback(c) && !isCallbackResolved(c));
 }
 
 // Tap the Callbacks card: the working list, soonest-first (overdue at the top),
@@ -8261,9 +8284,12 @@ function openCallbackWorklist() {
       ? '<span style="font-size:11px;font-weight:600;color:' + (overdue ? '#A32D2D' : 'var(--accent)') + ';">' + (overdue ? 'Overdue \u00b7 ' : '') + r.dt.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}) + ' at ' + r.dt.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}) + '</span>'
       : '<span style="font-size:11px;color:#8fa8c0;">No time set</span>';
     const note = (r.cb && (r.cb.callback_note || r.cb.note)) ? '<div style="font-size:10px;color:#8fa8c0;font-style:italic;">' + esc(r.cb.callback_note || r.cb.note) + '</div>' : '';
-    return '<div class="client-card" onclick="closeModal();setTimeout(()=>openClient(\'' + r.c.id + '\'),100)">' +
-      '<div class="client-name">' + esc(r.c.name || 'Unknown') + '</div>' +
-      '<div>' + when + '</div>' + note +
+    return '<div class="client-card" style="display:flex;justify-content:space-between;gap:8px;align-items:center;">' +
+      '<div style="flex:1;cursor:pointer;" onclick="closeModal();setTimeout(()=>openClient(\'' + r.c.id + '\'),100)">' +
+        '<div class="client-name">' + esc(r.c.name || 'Unknown') + '</div>' +
+        '<div>' + when + '</div>' + note +
+      '</div>' +
+      '<button type="button" class="cb-clear" onclick="event.stopPropagation();dismissCallback(\'' + r.c.id + '\')">Clear</button>' +
     '</div>';
   }).join('');
   showModal('<button class="close-x" onclick="closeToLead()">x</button>' +
@@ -8318,37 +8344,119 @@ async function unsnoozeCallback(id) {
   renderClients(document.getElementById('client-search') ? document.getElementById('client-search').value : '');
 }
 
-// A due/overdue callback is RESOLVED once you act on it: any meaningful attempt
-// logged after the callback entry and at/after its scheduled time, or an appointment
-// set afterward. Without this, an overdue callback pins tier 1 forever even after
-// you call and get no answer, camping the top of the queue.
+// Take a callback's Google event off the calendar. The call log stays.
+// Delete, rather than rename, so a finished callback does not keep blocking
+// the day or pinging her phone. Same idea as a cancelled appointment.
+// If Google is not connected, the event id is left in place and nothing else changes.
+async function releaseCallbackEvent(client, entry) {
+  if (!client || !entry || !entry.gcal_event_id) return;
+  try {
+    const out = await pushCommitmentToCalendar(client, entry, 'delete');
+    if (out && out.ok) entry.gcal_event_id = null;
+  } catch (e) {}
+}
+
+async function releaseResolvedCallbackEvents(client, log) {
+  if (!client || !isCallbackLogResolved(log)) return;
+  for (const cl of log) {
+    if (cl && cl.outcome === 'Callback') await releaseCallbackEvent(client, cl);
+  }
+}
+
+function callbackBannerHtml(id) {
+  const c = clients.find(x => x.id === id);
+  if (!c || isCallbackResolved(c)) return '';
+  const cb = latestCallback(c);
+  if (!cb) return '';
+  let when = 'No time set';
+  if (cb.callback_dt) {
+    const dt = new Date(cb.callback_dt);
+    if (!isNaN(dt.getTime())) {
+      when = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) +
+        ' at ' + dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    }
+  }
+  const ownNote = cb.note && cb.note !== cb.callback_note ? esc(cb.note) : '';
+  let snoozeRow = '';
+  if (callbackHasClockTime(cb) && isCallbackDueNow(c)) {
+    if (isCallbackSnoozeActive(c)) {
+      const s = c.callback_snooze || {};
+      const lbl = s.until_fresh ? 'until fresh done' : ('till ' + new Date(s.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
+      snoozeRow = '<div style="display:flex;align-items:center;gap:8px;margin-top:5px;"><span style="font-size:10px;color:#8A4B08;">Snoozed ' + lbl + '</span><button type="button" onclick="unsnoozeCallback(\'' + id + '\')" style="font-size:10px;background:#fff;border:1px solid #E3C489;border-radius:6px;padding:2px 8px;color:#8A4B08;cursor:pointer;">Un-snooze</button></div>';
+    } else {
+      snoozeRow = '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">' +
+        '<span style="font-size:10px;color:#8A4B08;align-self:center;margin-right:2px;">Snooze:</span>' +
+        '<button type="button" onclick="snoozeCallbackMins(\'' + id + '\',15)" style="font-size:10px;background:#fff;border:1px solid #E3C489;border-radius:6px;padding:2px 8px;color:#8A4B08;cursor:pointer;">15 min</button>' +
+        '<button type="button" onclick="snoozeCallbackMins(\'' + id + '\',30)" style="font-size:10px;background:#fff;border:1px solid #E3C489;border-radius:6px;padding:2px 8px;color:#8A4B08;cursor:pointer;">30 min</button>' +
+        '<button type="button" onclick="snoozeCallbackMins(\'' + id + '\',60)" style="font-size:10px;background:#fff;border:1px solid #E3C489;border-radius:6px;padding:2px 8px;color:#8A4B08;cursor:pointer;">60 min</button>' +
+        '<button type="button" onclick="snoozeCallbackUntilFresh(\'' + id + '\')" style="font-size:10px;background:#fff;border:1px solid #E3C489;border-radius:6px;padding:2px 8px;color:#8A4B08;cursor:pointer;">Until I finish fresh</button>' +
+        '</div>';
+    }
+  }
+  return '<div class="cb-banner">' +
+    '<div class="cb-banner-t">Callback · ' + esc(when) + '</div>' +
+    (ownNote ? '<div class="cb-banner-s">' + ownNote + '</div>' : '') +
+    '<button type="button" class="cb-clear" onclick="dismissCallback(\'' + id + '\')">Clear callback</button>' +
+    snoozeRow +
+    '</div>';
+}
+
+// Clear the pending callback without logging a dial and without deleting the
+// call-log line. The entry gains callback_resolved_at. Stats are untouched.
+async function dismissCallback(id) {
+  const c = clients.find(x => x.id === id);
+  if (!c || isCallbackResolved(c)) return;
+  const who = c.name || 'this lead';
+  if (!confirm('Clear this callback for ' + who + '?\n\nIt leaves the schedule, the board, and the Callbacks list. The call log stays. If it is on Google Calendar, that reminder comes off too.')) return;
+  const log = (c.call_log || []).map(cl => Object.assign({}, cl));
+  let idx = -1;
+  log.forEach((cl, i) => { if (cl && cl.outcome === 'Callback') idx = i; });
+  if (idx === -1) return;
+  log[idx].callback_resolved_at = new Date().toISOString();
+  log[idx].callback_resolved_how = 'dismissed';
+  showSync('Clearing callback...');
+  for (const cl of log) {
+    if (cl && cl.outcome === 'Callback') await releaseCallbackEvent(c, cl);
+  }
+  const { error } = await sb.from('clients').update({ call_log: log, callback_snooze: null }).eq('id', id);
+  hideSync();
+  if (error) {
+    alert('Could not clear the callback. Nothing was changed.');
+    return;
+  }
+  c.call_log = log;
+  c.callback_snooze = null;
+  try { render(); } catch (e) {}
+  try { renderSidebar(); } catch (e) {}
+  try { renderAlerts(); } catch (e) {}
+  const listTitle = document.querySelector('#modal-ov .modal-title');
+  const listOpen = listTitle && (listTitle.textContent || '').indexOf('Callbacks to work') !== -1;
+  if (listOpen) openCallbackWorklist();
+  else if (window._openClientId === id) openClient(id, true);
+}
+
+// A callback is resolved once you act on it after it was logged: No answer,
+// a voicemail, a text, a conversation, an appointment, or Clear. Calling
+// before the scheduled minute still counts. The dials on the callback entry
+// itself do not — those were spent booking it.
 function isCallbackResolved(c) {
-  const log = c.call_log||[];
-  let cbIdx = -1;
-  log.forEach((cl, i) => { if (cl.outcome === 'Callback' && cl.callback_dt) cbIdx = i; });
-  if (cbIdx === -1) return true;
-  const cbTime = new Date(log[cbIdx].callback_dt);
-  return log.some((cl, i) => {
-    if (i <= cbIdx) return false;
-    if (cl.outcome === 'Appt set' || cl.outcome === 'No show' || cl.outcome === 'Not interested' || cl.outcome === 'Follow-up scheduled' || cl.outcome === 'Sale' || cl.outcome === 'No sale' || cl.outcome === 'Continuation') return true;
-    const attempted = cl.dials > 0 || cl.outcome === 'Text sent' || cl.outcome === 'No answer' || cl.outcome === 'Conversation';
-    return attempted && new Date(cl.ts) >= cbTime;
-  });
+  return isCallbackLogResolved(c && c.call_log);
+}
+
+function pendingScheduledCallback(c) {
+  return pendingScheduledCallbackEntry(c && c.call_log);
 }
 
 function isCallbackOverdue(c) {
-  const lastCb = getScheduledCallback(c);
+  const lastCb = pendingScheduledCallback(c);
   if (!lastCb) return false;
-  if (isCallbackResolved(c)) return false;
-  // Overdue = scheduled time has passed
   return new Date(lastCb.callback_dt) < new Date();
 }
 
 function isCallbackDueNow(c) {
   // Due now = within 2 minutes of scheduled time, OR overdue
-  const lastCb = getScheduledCallback(c);
+  const lastCb = pendingScheduledCallback(c);
   if (!lastCb) return false;
-  if (isCallbackResolved(c)) return false;
   const cbTime = new Date(lastCb.callback_dt);
   const now = new Date();
   const minutesUntil = (cbTime - now) / (1000 * 60);
@@ -8359,8 +8467,12 @@ function isCallbackFuture(c) {
   // A callback with a DATE is a callback, whether or not you set an hour.
   // Requiring a clock time meant a date-only callback was invisible here, so
   // the lead never parked and still read "call now" days early.
+  // A callback she already called, or one replaced by a newer callback, does
+  // not keep parking the lead.
+  if (isCallbackResolved(c)) return false;
   const cb = getAnyScheduledCallback(c);
-  if (!cb) return false;
+  const latest = latestCallback(c);
+  if (!cb || cb !== latest) return false;
   const t = new Date(cb.callback_dt);
   if (isNaN(t)) return false;
   if (cb.callback_has_time === false) {
@@ -9511,7 +9623,7 @@ function contradictionsFor(c) {
       if ((cs.touchpoints||[]).filter(Boolean).some(pending))
         out.push({ kind: 'clear', text: 'Not interested, but a step is still pending', where: caseLabel(cs) });
     });
-    if (!_CONTRA_TERMINAL.includes(c.status) && getScheduledCallback(c) && !isCallbackResolved(c))
+    if (!_CONTRA_TERMINAL.includes(c.status) && pendingScheduledCallback(c))
       out.push({ kind: 'clear', text: 'Not interested, but a callback is still scheduled' });
   }
 
@@ -9536,7 +9648,7 @@ function contradictionsFor(c) {
   // 3. A callback still live on a lead with nothing open at all.
   if (!_CONTRA_TERMINAL.includes(c.status) && (c.cases||[]).length &&
       !(c.cases||[]).filter(Boolean).some(cs => cs.status === 'Open') &&
-      getScheduledCallback(c) && !isCallbackResolved(c) && !notInterested)
+      pendingScheduledCallback(c) && !notInterested)
     out.push({ kind: 'clear', text: 'Callback scheduled, but every case is closed' });
 
   return out;
@@ -10307,8 +10419,7 @@ function whyNow(c) {
       const h = getHoursSinceNoShow(c);
       return h < 48 ? 'no-show' : 'no-show ' + Math.round(h / 24) + 'd';
     }
-    const cb = getScheduledCallback(c);
-    if (cb && !isCallbackResolved(c)) return 'callback';
+    if (latestCallback(c) && !isCallbackResolved(c)) return 'callback';
     if (c.status === 'Follow-up') return 'follow-up';
     if (attemptCount(c) === 0) return 'never called';
     if (apptNeedsOutcome(c)) return 'needs outcome';
@@ -10794,6 +10905,7 @@ function openClient(id, keepDialCount) {
     return h;
   })()}
 
+  ${callbackBannerHtml(id)}
   ${(apptOf(c) || getScheduledFollowUp(c))?(()=>{
     const fu = getScheduledFollowUp(c);
     // Banner must match reality: if the appointment's outcome is already logged
@@ -10809,7 +10921,6 @@ function openClient(id, keepDialCount) {
         Math.abs(new Date(cl.ts).getTime() - apptMs) < 5 * 60 * 1000);
       if (tpLogged || nsLogged) return '';
     }
-    const isCallback = isCallbackToday(c) || isCallbackDueNow(c) || isCallbackFuture(c);
     const isFollowUp = c.status === 'Follow-up' && fu;
     const hasOpenCase = (c.cases||[]).filter(Boolean).some(cs => cs.status === 'Open');
     if (isFollowUp) {
@@ -10818,25 +10929,7 @@ function openClient(id, keepDialCount) {
     }
     if (!apptOf(c)) return '';
     const apptLabel = new Date(apptOf(c)).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}) + ' at ' + new Date(apptOf(c)).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}) + (apptNotesOf(c)?' - '+apptNotesOf(c):'');
-    if (isCallback) {
-      let snoozeRow = '';
-      if (callbackHasClockTime(getScheduledCallback(c) || {}) && isCallbackDueNow(c)) {
-        if (isCallbackSnoozeActive(c)) {
-          const s = c.callback_snooze || {};
-          const lbl = s.until_fresh ? 'until fresh done' : ('till ' + new Date(s.until).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}));
-          snoozeRow = '<div style="display:flex;align-items:center;gap:8px;margin-top:5px;"><span style="font-size:10px;color:#8fa8c0;">💤 Snoozed ' + lbl + '</span><button onclick="unsnoozeCallback(\'' + id + '\')" style="font-size:10px;background:none;border:1px solid #d0dcea;border-radius:6px;padding:2px 8px;color:#5f7a99;cursor:pointer;">Un-snooze</button></div>';
-        } else {
-          snoozeRow = '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px;">' +
-            '<span style="font-size:10px;color:#8fa8c0;align-self:center;margin-right:2px;">Snooze:</span>' +
-            '<button onclick="snoozeCallbackMins(\'' + id + '\',15)" style="font-size:10px;background:#FFF8E6;border:1px solid #F5D78E;border-radius:6px;padding:2px 8px;color:#BA7517;cursor:pointer;">15 min</button>' +
-            '<button onclick="snoozeCallbackMins(\'' + id + '\',30)" style="font-size:10px;background:#FFF8E6;border:1px solid #F5D78E;border-radius:6px;padding:2px 8px;color:#BA7517;cursor:pointer;">30 min</button>' +
-            '<button onclick="snoozeCallbackMins(\'' + id + '\',60)" style="font-size:10px;background:#FFF8E6;border:1px solid #F5D78E;border-radius:6px;padding:2px 8px;color:#BA7517;cursor:pointer;">60 min</button>' +
-            '<button onclick="snoozeCallbackUntilFresh(\'' + id + '\')" style="font-size:10px;background:#FFF8E6;border:1px solid #F5D78E;border-radius:6px;padding:2px 8px;color:#BA7517;cursor:pointer;">Until I finish fresh</button>' +
-            '</div>';
-        }
-      }
-      return '<div style="margin-bottom:8px;"><div style="font-size:12px;font-weight:600;color:#BA7517;background:#FFF8E6;border:1px solid #F5D78E;border-radius:6px;padding:5px 10px;margin-bottom:4px;display:block;">[Callback] ' + apptLabel + '</div><button onclick="openMoveAppt(\'' + id + '\')" style="font-size:10px;background:none;border:1px solid #d0dcea;border-radius:6px;padding:3px 10px;color:#5f7a99;cursor:pointer;">Edit or delete</button>' + snoozeRow + '</div>';
-    } else {
+    {
       // Say when this appointment came from a revive - a rebook after a no-show
       // is not the same thing as a first booking, and you want to know before
       // you drive out there.
@@ -11584,6 +11677,7 @@ async function confirmFollowUp(id) {
   if (callLog[callLog.length-1].on_calendar) {
     try { await pushCommitmentToCalendar(c, callLog[callLog.length-1], 'upsert'); } catch (e) {}
   }
+  try { await releaseResolvedCallbackEvents(c, callLog); } catch (e) {}
   showSync('Saving...');
   // Follow-up lives ONLY in the call_log record. The appointment is over —
   // appt_datetime is cleared so the follow-up never masquerades as an appointment.
@@ -11616,6 +11710,7 @@ function doneFollowUp(id) {
 async function completeAndScheduleNext(id) {
   const c = clients.find(x=>x.id===id); if (!c) return;
   const callLog = [...(c.call_log||[]), {ts: new Date().toISOString(), outcome: 'Follow-up complete', dials: 0}];
+  try { await releaseResolvedCallbackEvents(c, callLog); } catch (e) {}
   showSync('Saving...');
   await sb.from('clients').update({ call_log: callLog }).eq('id', id);
   c.call_log = callLog;
@@ -11628,6 +11723,7 @@ async function removeFollowUp(id) {
   if (!confirm('Remove this follow-up? Use this to undo a mistake - the client goes back to Working status.')) return;
   const callLog = [...(c.call_log||[]), {ts: new Date().toISOString(), outcome: 'Follow-up canceled', dials: 0}];
   showSync('Removing...');
+  try { await releaseResolvedCallbackEvents(c, callLog); } catch (e) {}
   if (c.gcal_event_id) pushApptToCalendar(c, 'delete'); // appt cancelled -> remove from Google
   await sb.from('clients').update({ status: 'Working', call_log: callLog, appt_datetime: null, appt_notes: '' }).eq('id', id);
   c.status = 'Working'; c.call_log = callLog; c.appt_datetime = null; c.appt_notes = '';
@@ -11643,6 +11739,7 @@ async function finishFollowUp(id) {
     outcome: 'Follow-up complete',
     dials: 0
   }];
+  try { await releaseResolvedCallbackEvents(c, callLog); } catch (e) {}
   showSync('Saving...');
   await sb.from('clients').update({
     status: 'Working',
@@ -11738,6 +11835,7 @@ async function confirmReschedule(id) {
   }
 
   showSync('Saving...');
+  try { await releaseResolvedCallbackEvents(c, callLog); } catch (e) {}
   await sb.from('clients').update({call_log:callLog, status:'Appointment set', appt_datetime:apptDatetime, appt_notes:apptNotes, appt_mins:apptMins, cases}).eq('id',id);
   // h302: the calendar push used to sit ABOVE this line, so c.cases was still
   // the pre-reschedule copy when it fired. apptOf reads the touchpoint first and
@@ -12441,6 +12539,7 @@ async function _confirmAppt(id) {
   const callLog = [...(c.call_log||[]), logEntry];
   const newStatusAfter = isFollowUpMove ? 'Follow-up' : 'Appointment set';
   showSync('Saving...');
+  try { await releaseResolvedCallbackEvents(c, callLog); } catch (e) {}
   await sb.from('clients').update({call_log:callLog,status:newStatusAfter,appt_datetime:isFollowUpMove?null:apptDatetime,appt_notes:isFollowUpMove?'':apptNotes,appt_mins:apptMins,cases}).eq('id',id);
   c.appt_mins = apptMins;
   c.call_log=callLog; c.status=newStatusAfter; c.appt_datetime=isFollowUpMove?null:apptDatetime; c.appt_notes=isFollowUpMove?'':apptNotes; c.cases=cases;
@@ -13091,10 +13190,10 @@ function openCallbackPicker(id) {
     '<div class="field"><label>Date</label><input type="date" id="cb-date" value="' + tomorrowStr + '" style="font-size:16px;"></div>' +
     '<div class="field"><label>Time (optional)</label><input type="time" id="cb-time" placeholder="Leave blank if no specific time" style="font-size:16px;"></div>' +
     '<div class="field"><label>What are you doing next?</label><input type="text" id="cb-note" placeholder="e.g. send illustrations, 20 vs 30 year" style="font-size:15px;"></div>' +
-    // h299: a callback at 3:00 to a real person is worth blocking out; "try again
-    // Thursday" is not. Off by default, because most of them are the second kind
-    // and twenty a day would bury the appointments that matter.
-    '<label class="cal-opt"><input type="checkbox" id="cb-cal"><span>Put this on my Google Calendar</span></label>' +
+    // On by default, same as an appointment. She can still untick it.
+    // A date with no clock time does not become a 9:00 AM event.
+    '<label class="cal-opt"><input type="checkbox" id="cb-cal" checked><span>Put this on my Google Calendar</span></label>' +
+    '<div style="font-size:11px;color:#5f7a99;margin:-6px 0 10px;">On by default when you set a time. Leave the time blank and it stays off the calendar.</div>' +
     '<button class="save-btn" style="background:#BA7517;" onclick="confirmCallback(\''+id+'\',true)">Save callback date</button>' +
     '<button onclick="confirmCallback(\''+id+'\',false)" style="width:100%;background:none;border:none;padding:8px;font-size:12px;color:#8fa8c0;cursor:pointer;">No specific date — just log callback</button>');
 }
@@ -13136,10 +13235,20 @@ async function confirmCallback(id, hasDate) {
   const noteEl = document.getElementById('cb-note');
   const userNote = noteEl && noteEl.value ? noteEl.value.trim() : '';
   const _cbCal = document.getElementById('cb-cal');
-  const wantCal = !!(_cbCal && _cbCal.checked && callbackDt);
+  const wantCal = callbackWantsCalendar({
+    checked: !!(_cbCal && _cbCal.checked),
+    hasTime: callbackHasTime,
+    hasDate: !!callbackDt,
+  });
   const _cbEntry = {ts, outcome:'Callback', dials:dialCount, callback_dt:callbackDt, callback_note:callbackNote, callback_has_time:callbackHasTime, note:userNote, on_calendar:wantCal};
+  // A new callback replaces the previous reminder. Take the old event off
+  // Google so she does not end up with two.
+  const prior = (c.call_log || []).map(cl => Object.assign({}, cl));
+  for (const cl of prior) {
+    if (cl && cl.outcome === 'Callback' && cl.gcal_event_id) await releaseCallbackEvent(c, cl);
+  }
   if (wantCal) { try { await pushCommitmentToCalendar(c, _cbEntry, 'upsert'); } catch (e) {} }
-  const callLog = [...(c.call_log||[]), _cbEntry];
+  const callLog = [...prior, _cbEntry];
   // Scheduling a callback on an appointment holder ("call Friday to confirm
   // Monday") must not demote the appointment - the callback rides alongside.
   c.call_log = callLog; c.status = (c.status === 'Appointment set') ? c.status : 'Working';
@@ -13154,6 +13263,7 @@ async function confirmCallback(id, hasDate) {
   renderClients(searchVal);
   renderScore();
   renderSidebar();
+  try { renderAlerts(); } catch (e) {}
   if (nextLead) setTimeout(() => openClient(nextLead.id), 300);
 }
 
@@ -13919,6 +14029,7 @@ async function logVoicemail(id, tplId) {
     text_sent: script,
     dials: _dials
   }];
+  try { await releaseResolvedCallbackEvents(c, callLog); } catch (e) {}
   c.call_log = callLog;
 
   showSync('Saving...');
@@ -13933,6 +14044,8 @@ async function logVoicemail(id, tplId) {
   closeModal();
   renderClients(searchVal);
   renderScore();
+  try { renderSidebar(); } catch (e) {}
+  try { renderAlerts(); } catch (e) {}
 
   showSync('Voicemail logged');
   setTimeout(() => {
@@ -13964,6 +14077,7 @@ async function copyAndLogText(id, tplId) {
     text_sent: text,
     dials: 0
   }];
+  try { await releaseResolvedCallbackEvents(c, callLog); } catch (e) {}
   c.call_log = callLog;
 
   showSync('Saving...');
@@ -13980,6 +14094,8 @@ async function copyAndLogText(id, tplId) {
   closeModal();
   renderClients(searchVal);
   renderScore();
+  try { renderSidebar(); } catch (e) {}
+  try { renderAlerts(); } catch (e) {}
 
   // Show copied confirmation briefly
   showSync('Copied! Paste into your phone.');
@@ -14084,6 +14200,7 @@ async function _quickLog(id, outcome, statKey) {
   if (callLog.length && (newStatus !== _before.status || Object.keys(updatePayloadExtra).length)) {
     callLog[callLog.length - 1]._before = _before;   // so removing the entry reverses it
   }
+  try { await releaseResolvedCallbackEvents(c, callLog); } catch (e) {}
   c.call_log = callLog; c.status = newStatus;
   showSync('Saving...');
   await sb.from('clients').update({call_log:callLog, status:newStatus, ...updatePayloadExtra}).eq('id',id);
@@ -14115,6 +14232,8 @@ async function _quickLog(id, outcome, statKey) {
   window._dialCountSet = false; // outcome committed the dial — don't let navigate re-commit
   hideSync();
   renderScore();
+  try { renderSidebar(); } catch (e) {}
+  try { renderAlerts(); } catch (e) {}
   if (outcome === 'No answer') {
     openClient(id, true);
   } else if (outcome === 'No show') {
@@ -18225,10 +18344,10 @@ async function disconnectGoogleCalendar() {
 
 // Push an appointment to Google. Called on set / move / cancel.
 // Fails quietly: a calendar hiccup must never block booking an appointment.
-// h299: appointments always sync. A callback or a follow-up only goes across if
-// it was ticked when it was scheduled - so the calendar shows commitments to
-// people, not every "try again Thursday". Each one carries its own event id, so
-// unticking or moving it later updates the right event and not the appointment.
+// Appointments always sync through pushApptToCalendar, and that path is unchanged.
+// A callback goes across when its box is checked. That box starts checked, and
+// a date with no clock time is not sent. A follow-up still starts unchecked.
+// Each commitment carries its own event id, so it never rewrites the appointment.
 async function pushCommitmentToCalendar(client, entry, action) {
   try {
     if (!entry) return;
@@ -18252,6 +18371,7 @@ async function pushCommitmentToCalendar(client, entry, action) {
     });
     const out = await res.json().catch(() => null);
     if (out && out.event_id) entry.gcal_event_id = out.event_id;
+    return out;
   } catch (e) {}
 }
 
